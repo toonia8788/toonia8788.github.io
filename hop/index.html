@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tạo phòng họp</title>
+<base target="_blank">
+<style>
+  :root { --nen:#eef2f0; --the:#fff; --chu:#17241f; --phu:#56665f; --vien:#cbd5d0; --chinh:#0b6b50; --nhat:#e0f0ea; --loi:#a82a1f; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--nen); color:var(--chu); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:32px 16px 56px; }
+  h1 { font-size:28px; line-height:1.2; margin:0 0 6px; }
+  h2 { font-size:18px; margin:32px 0 10px; }
+  p { margin:0; }
+  .phu { color:var(--phu); font-size:15px; }
+  .the { background:var(--the); border:1px solid var(--vien); border-radius:12px; padding:20px; margin-top:20px; }
+  label { display:block; font-weight:600; font-size:15px; margin-bottom:14px; }
+  label small { font-weight:400; color:var(--phu); font-size:14px; }
+  input,select { display:block; width:100%; min-width:0; height:46px; margin-top:5px; padding:0 12px; font:inherit; font-weight:400; color:inherit; background:#fff; border:1px solid #87968f; border-radius:8px; }
+  .hang { display:grid; grid-template-columns:3fr 2fr; gap:12px; }
+  button,.nut { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 16px; font:inherit; font-weight:600; border-radius:8px; border:1px solid var(--chinh); background:#fff; color:var(--chinh); text-decoration:none; cursor:pointer; }
+  .dam { background:var(--chinh); color:#fff; }
+  form .dam { width:100%; min-height:48px; }
+  button:disabled { opacity:.6; cursor:default; }
+  :focus-visible { outline:3px solid #58b698; outline-offset:2px; }
+  .loi { color:var(--loi); font-size:15px; margin-top:12px; }
+  .kq { background:var(--nhat); border-color:var(--chinh); }
+  .link { display:block; font-size:20px; font-weight:700; color:var(--chinh); overflow-wrap:anywhere; margin:4px 0 14px; }
+  .cum { display:flex; flex-wrap:wrap; gap:8px; }
+  ul { list-style:none; margin:0; padding:0; background:var(--the); border:1px solid var(--vien); border-radius:12px; }
+  li { display:flex; align-items:center; gap:12px; padding:12px 16px; }
+  li + li { border-top:1px solid var(--vien); }
+  li div { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .trong { padding:16px; }
+  @media (max-width:480px) { .hang { grid-template-columns:1fr; gap:0; } }
+  .thoat { margin-top:20px; border:0; background:none; padding:0; font-weight:400; text-decoration:underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tạo phòng họp</h1>
+  <p class="phu">Có link là vào được ngay, không cần chờ duyệt.</p>
+
+  <form id="fMa" class="the">
+    <label>Mã nhóm <input id="ma" type="password" autocomplete="current-password" required></label>
+    <button class="dam">Vào</button>
+    <p class="loi" role="alert" hidden></p>
+  </form>
+
+  <div id="chinh" hidden>
+    <form id="fTao" class="the">
+      <label>Nội dung họp <input id="ten" maxlength="80" placeholder="Họp nhóm"></label>
+      <label>Người tạo <input id="nguoi" maxlength="40" required></label>
+      <div class="hang">
+        <label>Bắt đầu <small>(trống = họp ngay)</small><input id="gio" type="datetime-local"></label>
+        <label>Dự kiến <select id="phut">
+          <option value="30">30 phút</option><option value="60" selected>1 giờ</option>
+          <option value="120">2 giờ</option><option value="180">3 giờ</option><option value="240">4 giờ</option>
+        </select></label>
+      </div>
+      <button class="dam">Tạo link họp</button>
+      <p class="loi" role="alert" hidden></p>
+    </form>
+
+    <section id="kq" class="the kq" aria-live="polite" hidden>
+      <p id="kqTen"></p>
+      <a id="kqLink" class="link" rel="noopener"></a>
+      <div class="cum">
+        <button id="bLink" class="dam" type="button">Chép link</button>
+        <button id="bMoi" type="button">Chép lời mời</button>
+        <a id="kqLich" class="nut" rel="noopener">Thêm vào Google Lịch</a>
+      </div>
+    </section>
+
+    <h2>Phòng gần đây</h2>
+    <ul id="ds"></ul>
+    <button id="thoat" class="thoat" type="button">Đổi mã nhóm</button>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const kho = {
+    doc(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
+    ghi(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  };
+  let ma = '', phongMoi = null;
+
+  const API = 'https://script.google.com/macros/s/AKfycbx7Ixle7rWByVpdCBwiPz64d7kW1Uzp0au5Zonsmg2PCKtdMqovTsY4CYwThsK_0SA/exec';
+  async function goi(viec, ma, yeuCau) {
+    let kq;
+    try {
+      // Gửi dạng text/plain để trình duyệt không chặn khi gọi sang Google.
+      const r = await fetch(API, { method:'POST', body:JSON.stringify({ viec, ma, yeuCau }) });
+      kq = await r.json();
+    } catch (e) { throw new Error('Không kết nối được. Kiểm tra mạng rồi xem danh sách phòng trước khi tạo lại.'); }
+    if (kq.loi) throw new Error(kq.loi);
+    return kq.duLieu;
+  }
+  function baoLoi(form, e) {
+    const p = form.querySelector('.loi');
+    p.hidden = !e;
+    p.textContent = e ? String(e.message || e).replace(/^(Error|Exception):\s*/, '') : '';
+  }
+  async function chay(form, chuCho, viec) {
+    const nut = form.querySelector('button'), chuCu = nut.textContent;
+    nut.disabled = true; nut.textContent = chuCho; baoLoi(form);
+    try { await viec(); } catch (e) { baoLoi(form, e); }
+    nut.disabled = false; nut.textContent = chuCu;
+  }
+  const gioVN = t => new Date(t).toLocaleString('vi-VN',
+    { weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+
+  async function chep(chu, nut) {
+    let duoc = false;
+    try { await navigator.clipboard.writeText(chu); duoc = true; } catch (e) {
+      const o = document.createElement('textarea');
+      o.value = chu; o.style.position = 'fixed'; o.style.opacity = 0;
+      document.body.append(o); o.select();
+      try { duoc = document.execCommand('copy'); } catch (e2) {}
+      o.remove();
+    }
+    const cu = nut.dataset.chu || (nut.dataset.chu = nut.textContent);
+    nut.textContent = duoc ? 'Đã chép' : 'Chưa chép được';
+    setTimeout(() => nut.textContent = cu, 1500);
+  }
+  function linkLich(p) {
+    const dau = p.batDau || p.taoLuc;
+    const f = t => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, '');
+    return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({
+      action:'TEMPLATE', text:p.ten, dates:f(dau) + '/' + f(dau + p.phut * 60000),
+      location:p.link, details:'Link họp: ' + p.link });
+  }
+  function hienPhong(p) {
+    phongMoi = p;
+    $('kqTen').textContent = p.ten + (p.batDau ? ', ' + gioVN(p.batDau) : '');
+    $('kqLink').textContent = p.link.replace('https://', '');
+    $('kqLink').href = p.link;
+    $('kqLich').href = linkLich(p);
+    $('kq').hidden = false;
+  }
+  function hienDanhSach(ds) {
+    $('ds').replaceChildren(...ds.map(p => {
+      const li = document.createElement('li'), d = document.createElement('div');
+      const a = document.createElement('a'), s = document.createElement('p'), b = document.createElement('button');
+      a.href = p.link; a.rel = 'noopener'; a.textContent = p.ten; a.style.cssText = 'color:inherit;font-weight:600';
+      s.className = 'phu';
+      s.textContent = p.nguoiTao + ', ' + (p.batDau ? 'họp ' + gioVN(p.batDau) : 'tạo ' + gioVN(p.taoLuc));
+      b.type = 'button'; b.textContent = 'Chép link'; b.onclick = () => chep(p.link, b);
+      d.append(a, s); li.append(d, b); return li;
+    }));
+    if (!ds.length) {
+      const li = document.createElement('li');
+      li.className = 'phu trong'; li.textContent = 'Chưa có phòng nào.';
+      $('ds').append(li);
+    }
+  }
+  function vao() {
+    return chay($('fMa'), 'Đang kiểm tra...', async () => {
+      const thu = $('ma').value.trim();
+      const ds = await goi('layDanhSach', thu);
+      ma = thu; kho.ghi('maNhom', ma);
+      hienDanhSach(ds); $('fMa').hidden = true; $('chinh').hidden = false;
+    });
+  }
+  $('fMa').onsubmit = e => { e.preventDefault(); vao(); };
+  $('fTao').onsubmit = e => {
+    e.preventDefault();
+    chay($('fTao'), 'Đang tạo phòng...', async () => {
+      const gio = $('gio').value;
+      const kq = await goi('taoPhong', ma, {
+        ten:$('ten').value, nguoiTao:$('nguoi').value,
+        batDau:gio ? new Date(gio).getTime() : null, phut:Number($('phut').value) });
+      kho.ghi('nguoiTao', $('nguoi').value.trim());
+      hienPhong(kq.phong); hienDanhSach(kq.danhSach);
+      $('ten').value = ''; $('gio').value = '';
+      $('kq').scrollIntoView({ block:'nearest' });
+    });
+  };
+  $('bLink').onclick = e => chep(phongMoi.link, e.currentTarget);
+  $('bMoi').onclick = e => chep('Mời tham gia: ' + phongMoi.ten +
+    (phongMoi.batDau ? '\nThời gian: ' + gioVN(phongMoi.batDau) : '') +
+    '\nLink họp: ' + phongMoi.link, e.currentTarget);
+  $('thoat').onclick = () => {
+    kho.ghi('maNhom', ''); ma = ''; $('ma').value = '';
+    $('kq').hidden = true; $('chinh').hidden = true; $('fMa').hidden = false; $('ma').focus();
+  };
+  $('nguoi').value = kho.doc('nguoiTao');
+  if (kho.doc('maNhom')) { $('ma').value = kho.doc('maNhom'); vao(); }
+</script>
+</body>
+</html>
